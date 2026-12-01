@@ -17,6 +17,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"github.com/streamnative/streamnative-mcp-server/pkg/auth"
 
 	"github.com/streamnative/streamnative-mcp-server/pkg/common"
 	"github.com/streamnative/streamnative-mcp-server/pkg/config"
@@ -48,26 +49,20 @@ func SetContext(ctx context.Context, options *config.Options, instanceName, clus
 		return fmt.Errorf("failed to get API client: %v", err)
 	}
 
-	instances, instancesBody, err := apiClient.CloudStreamnativeIoV1alpha1Api.ListCloudStreamnativeIoV1alpha1NamespacedPulsarInstance(ctx, options.Organization).Execute()
-	if err != nil {
-		return fmt.Errorf("failed to list pulsar instances: %v", err)
+	issuer := snConfig.Auth.Issuer()
+	gateway := ""
+	if instanceName == options.PulsarInstance && clusterName == options.PulsarCluster {
+		issuer.Audience = options.ClusterAudience
+		gateway = options.Gateway
+	} else {
+		issuer.Audience = ""
 	}
-	defer func() { _ = instancesBody.Body.Close() }()
-
-	var instance sncloud.ComGithubStreamnativeCloudApiServerPkgApisCloudV1alpha1PulsarInstance
-	foundInstance := false
-	for _, i := range instances.Items {
-		if *i.Metadata.Name == instanceName {
-			if common.IsInstanceValid(i) {
-				instance = i
-				foundInstance = true
-				break
-			}
-			return fmt.Errorf("pulsar instance %s is not valid", instanceName)
+	if issuer.Audience == "" {
+		legacyIssuer, err := legacyClusterIssuer(ctx, apiClient, options.Organization, instanceName, issuer)
+		if err != nil {
+			return err
 		}
-	}
-	if !foundInstance {
-		return fmt.Errorf("pulsar instance %s not found in organization %s", instanceName, options.Organization)
+		issuer = *legacyIssuer
 	}
 
 	clusters, clustersBody, err := apiClient.CloudStreamnativeIoV1alpha1Api.ListCloudStreamnativeIoV1alpha1NamespacedPulsarCluster(ctx, options.Organization).Execute()
@@ -91,24 +86,12 @@ func SetContext(ctx context.Context, options *config.Options, instanceName, clus
 		return fmt.Errorf("pulsar cluster %s not found", clusterName)
 	}
 
-	dnsName := ""
-	for _, endpoint := range cluster.Spec.ServiceEndpoints {
-		if *endpoint.Type == "service" {
-			dnsName = endpoint.DnsName
-			break
-		}
-	}
-
-	if dnsName == "" {
-		return fmt.Errorf("no valid service endpoint found for PulsarCluster '%s'", clusterName)
-	}
-
-	issuer, err := getIssuer(&instance, snConfig.Auth.Issuer())
+	dnsName, err := clusterServiceDNS(cluster, gateway)
 	if err != nil {
-		return fmt.Errorf("failed to get issuer: %v", err)
+		return err
 	}
 
-	tokenKey := issuer.Audience
+	tokenKey := fmt.Sprintf("cluster:%q:%q", issuer.IssuerEndpoint, issuer.Audience)
 
 	accessToken := ""
 	refreshToken := true
@@ -134,7 +117,7 @@ func SetContext(ctx context.Context, options *config.Options, instanceName, clus
 	}
 
 	if refreshToken {
-		flow, err := getFlow(issuer, myselfGrant)
+		flow, err := getFlow(&issuer, myselfGrant)
 		if err != nil {
 			return fmt.Errorf("failed to get flow: %v", err)
 		}
@@ -198,6 +181,30 @@ func SetContext(ctx context.Context, options *config.Options, instanceName, clus
 	// }
 
 	return nil
+}
+
+func clusterServiceDNS(cluster sncloud.ComGithubStreamnativeCloudApiServerPkgApisCloudV1alpha1PulsarCluster, gateway string) (string, error) {
+	for _, endpoint := range cluster.Spec.ServiceEndpoints {
+		if endpoint.GetType() == "service" && endpoint.DnsName != "" && (gateway == "" || endpoint.GetGateway() == gateway) {
+			return endpoint.DnsName, nil
+		}
+	}
+	return "", fmt.Errorf("no service endpoint for cluster %q with gateway %q", cluster.Metadata.GetName(), gateway)
+}
+
+func legacyClusterIssuer(ctx context.Context, apiClient *sncloud.APIClient, org, instanceName string, issuer auth.Issuer) (*auth.Issuer, error) {
+	instances, instancesBody, err := apiClient.CloudStreamnativeIoV1alpha1Api.ListCloudStreamnativeIoV1alpha1NamespacedPulsarInstance(ctx, org).Execute()
+	if err != nil {
+		return nil, fmt.Errorf("failed to list pulsar instances: %v", err)
+	}
+	defer func() { _ = instancesBody.Body.Close() }()
+
+	for _, instance := range instances.Items {
+		if instance.Metadata.GetName() == instanceName {
+			return getIssuer(&instance, issuer)
+		}
+	}
+	return nil, fmt.Errorf("pulsar instance %s not found in organization %s", instanceName, org)
 }
 
 // ResetContext clears StreamNative Cloud cluster bindings and protocol sessions.
