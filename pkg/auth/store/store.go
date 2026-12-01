@@ -16,6 +16,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/streamnative/streamnative-mcp-server/pkg/auth"
 )
@@ -40,3 +41,22 @@ type Store interface {
 	// Logout deletes all stored credentials
 	Logout() error
 }
+
+// ForServiceAccount isolates all audience lookups, including background token refresh,
+// from other accounts and issuers sharing the same keyring.
+func ForServiceAccount(s Store, issuer, clientID string) Store {
+	return &accountStore{Store: s, prefix: fmt.Sprintf("account:%q:%q:", issuer, clientID)}
+}
+
+type accountStore struct {
+	Store
+	prefix string
+}
+
+func (s *accountStore) SaveGrant(a string, g auth.AuthorizationGrant) error {
+	return s.Store.SaveGrant(s.prefix+a, g)
+}
+func (s *accountStore) LoadGrant(a string) (*auth.AuthorizationGrant, error) {
+	return s.Store.LoadGrant(s.prefix + a)
+}
+func (s *accountStore) WhoAmI(a string) (string, error) { return s.Store.WhoAmI(s.prefix + a) }

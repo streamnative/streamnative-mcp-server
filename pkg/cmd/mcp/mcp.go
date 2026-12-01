@@ -21,6 +21,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
 	"github.com/streamnative/streamnative-mcp-server/pkg/auth"
+	"github.com/streamnative/streamnative-mcp-server/pkg/auth/store"
 	"github.com/streamnative/streamnative-mcp-server/pkg/config"
 	"github.com/streamnative/streamnative-mcp-server/pkg/mcp"
 )
@@ -70,6 +71,10 @@ func (o *ServerOptions) Complete() error {
 				return errors.Wrap(err, "activation failed")
 			}
 
+			if grant.ClientCredentials == nil || grant.ClientCredentials.ClientID == "" {
+				return errors.New("authorized service account has no client ID")
+			}
+			o.Store = store.ForServiceAccount(o.Store, issuer.IssuerEndpoint, grant.ClientCredentials.ClientID)
 			// persist the authorization data
 			if err = o.SaveGrant(issuer.Audience, *grant); err != nil {
 				return errors.Wrap(err, "Unable to store the authorization data")

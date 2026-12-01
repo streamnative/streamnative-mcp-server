@@ -61,9 +61,12 @@ type Options struct {
 	Organization   string
 	PulsarInstance string
 	PulsarCluster  string
-	ProxyLocation  string
-	LogLocation    string
-	KeyFile        string
+	// ClusterAudience and Gateway apply only to the configured instance and cluster.
+	ClusterAudience string
+	Gateway         string
+	ProxyLocation   string
+	LogLocation     string
+	KeyFile         string
 
 	UseExternalKafka  bool
 	UseExternalPulsar bool
