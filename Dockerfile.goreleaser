@@ -12,8 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Minimal Alpine image for GoReleaser builds
-FROM alpine:3.21
+# Minimal Alpine image for GoReleaser builds. Pinned by digest (alpine:3.21.10, multi-arch index): releases are
+# built by StreamNative's release pipeline, which refuses unpinned base images. Update the tag and digest together.
+FROM alpine:3.21.10@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 
 # Install CA certificates for HTTPS connections
 RUN apk --no-cache add ca-certificates
