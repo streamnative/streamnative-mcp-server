@@ -17,8 +17,8 @@ package mcp
 import (
 	"context"
 	"fmt"
-	"github.com/streamnative/streamnative-mcp-server/pkg/auth"
 
+	"github.com/streamnative/streamnative-mcp-server/pkg/auth"
 	"github.com/streamnative/streamnative-mcp-server/pkg/common"
 	"github.com/streamnative/streamnative-mcp-server/pkg/config"
 	"github.com/streamnative/streamnative-mcp-server/pkg/kafka"

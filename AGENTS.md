@@ -8,7 +8,7 @@ Guide for autonomous coding agents working in `streamnative-mcp-server`.
 - **What it is**: A Go-based Model Context Protocol (MCP) server that exposes StreamNative Cloud, Apache Kafka, and Apache Pulsar operations through one MCP surface.
 - **Primary binary**: `bin/snmcp`, built from `cmd/streamnative-mcp-server/main.go`.
 - **Server modes**: `stdio` and `sse`.
-- **Current stack**: Go `1.25.12`, `cobra`, `mark3labs/mcp-go`, Docker, Helm, GoReleaser.
+- **Current stack**: Go `1.26.10`, `cobra`, `mark3labs/mcp-go`, Docker, Helm, GoReleaser.
 - **Published container names**: `streamnative/mcp-server` and `streamnative/snmcp`.
 
 ---
@@ -34,7 +34,7 @@ Guide for autonomous coding agents working in `streamnative-mcp-server`.
 | `scripts/e2e-test.sh` | Local chart E2E harness | Uses Docker, Kind, Helm, kubectl, and `cmd/snmcp-e2e` |
 | `sdk/sdk-apiserver/` | Local generated SDK module | Referenced via `replace` in root `go.mod` |
 | `sdk/sdk-kafkaconnect/` | Local generated SDK module | OpenAPI-generated code; avoid casual hand-edits |
-| `.github/workflows/` | CI pipelines | Unit tests, lint, GoReleaser, chart E2E |
+| `.github/workflows/` | CI pipelines | Unit tests, lint, release checks, chart E2E. Read-only token, no secrets; nothing is published from this repo |
 
 ---
 
@@ -118,6 +118,12 @@ Agents should match the current repository workflow, not a generic Go template.
    goreleaser release --snapshot --clean
    ```
    GoReleaser also runs `go mod tidy` and `go generate ./...` in `before.hooks`, so run `go generate ./...` locally when you touch generated inputs or release plumbing.
+   The `Release checks` workflow builds the release the same way a tagged release is built and fails where a release would fail:
+   - every image in `Dockerfile.goreleaser` must be pinned by digest (`python3 scripts/check-dockerfile-pins.py Dockerfile.goreleaser`);
+   - the snapshot build must not change tracked files;
+   - each `linux/amd64` and `linux/arm64` image must have no CRITICAL or HIGH vulnerability that has a fix (Trivy `--severity CRITICAL,HIGH --ignore-unfixed`).
+
+   It also runs daily on `main`, because a newly published vulnerability can fail the next release without a code change.
 
 ---
 
