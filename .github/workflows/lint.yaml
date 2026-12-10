@@ -5,7 +5,7 @@ on:
   push:
     branches:
       - main
-      - "release/*"
+      - "branch-*"
   workflow_dispatch:
 
 permissions:

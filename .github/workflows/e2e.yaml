@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-      - "release/*"
+      - "branch-*"
     paths:
       - "charts/**"
       - "cmd/snmcp-e2e/**"
