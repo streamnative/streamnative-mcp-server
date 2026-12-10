@@ -30,7 +30,7 @@ func TestStartupWithResolvedInstanceAndSelectedGateway(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"items":[{"metadata":{"name":"cluster"},"spec":{"instanceName":"instance","serviceEndpoints":[{"type":"service","gateway":"public","dnsName":"public.example"},{"type":"service","gateway":"private","dnsName":"private.example"}]},"status":{"broker":{"readyReplicas":1},"conditions":[{"type":"Ready","status":"True"}]}}]}`)
+		_, _ = fmt.Fprint(w, `{"items":[{"metadata":{"name":"cluster"},"spec":{"instanceName":"instance","serviceEndpoints":[{"type":"service","gateway":"public","dnsName":"public.example"},{"type":"service","gateway":"private","dnsName":"private.example"}]},"status":{"broker":{"readyReplicas":1},"conditions":[{"type":"Ready","status":"True"}]}}]}`)
 	}))
 	defer api.Close()
 	s, err := config.NewSNCloudSession(config.SNCloudContext{APIURL: api.URL, JWTToken: "control"})
