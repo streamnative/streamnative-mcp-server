@@ -10,7 +10,7 @@ on:
   push:
     branches:
       - main
-      - "release/*"
+      - "branch-*"
   schedule:
     - cron: "23 6 * * *"
   workflow_dispatch:
