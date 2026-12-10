@@ -1,0 +1,119 @@
+# Release checks: build the release the same way a tagged release is built, with the same tool versions, and fail
+# where a release would fail. Runs on every pull request, on main, and daily, since a newly published vulnerability
+# can fail the next release without any change here. No secrets; nothing is pushed or uploaded.
+#
+# Keep the tool versions below in step with the release build when either changes.
+name: Release checks
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - "release/*"
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  release-checks:
+    name: Build and scan release images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that release base images are pinned by digest
+        run: python3 scripts/check-dockerfile-pins.py Dockerfile.goreleaser
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Install goreleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.5
+          install-only: true
+
+      - name: Build binaries and archives
+        run: goreleaser release --snapshot --clean --skip=docker
+
+      - name: Fail if the build changed tracked files
+        run: |
+          set -euo pipefail
+          changed="$(git status --porcelain --untracked-files=no)"
+          if [ -n "$changed" ]; then echo "::error::the build changed tracked files:"; echo "$changed"; exit 1; fi
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          cache-image: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+          cache-binary: false
+
+      - name: Build one OCI image archive per platform
+        run: |
+          set -euo pipefail
+          mkdir -p images
+          for arch in amd64 arm64; do
+            bin="$(jq -r --arg arch "$arch" \
+              '[.[] | select(.type == "Binary" and .goos == "linux" and .goarch == $arch and .extra.ID == "snmcp") | .path] | if length == 1 then .[0] else error("expected one binary") end' \
+              dist/artifacts.json)"
+            ctx="$(mktemp -d)"
+            cp -- "$bin" "$ctx/"
+            docker buildx build --platform "linux/$arch" --provenance=false --sbom=false --pull \
+              --file Dockerfile.goreleaser --output "type=oci,dest=images/image-linux-$arch.tar" "$ctx"
+          done
+
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: false
+
+      - name: Install syft
+        id: syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
+
+      - name: Scan images and write SBOMs
+        env:
+          SYFT: ${{ steps.syft.outputs.cmd }}
+        run: |
+          set -euo pipefail
+          status=0
+          for arch in amd64 arm64; do
+            archive="images/image-linux-$arch.tar"
+            "$SYFT" scan "oci-archive:$archive" --output "spdx-json=images/image-linux-$arch.spdx.json"
+            # Trivy reads an OCI layout directory, not an OCI archive.
+            layout="$RUNNER_TEMP/oci-linux-$arch"
+            rm -rf "$layout" && mkdir -p "$layout"
+            python3 -c 'import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter="data")' "$archive" "$layout"
+            trivy image --input "$layout" --format table \
+              --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 || status=1
+          done
+          if [ "$status" -ne 0 ]; then
+            echo "::error::CRITICAL or HIGH vulnerabilities with a fix available: update the affected dependency or base image"
+            exit 1
+          fi
