@@ -85,7 +85,7 @@ Agents should match the current repository workflow, not a generic Go template.
    ```bash
    golangci-lint run --timeout=3m
    ```
-   CI currently installs `golangci-lint` `v2.7.2`.
+   CI currently installs `golangci-lint` `v2.15.0`.
 
 4. **Tests**
    ```bash
